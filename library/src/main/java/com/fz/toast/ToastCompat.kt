@@ -297,6 +297,14 @@ class ToastCompat(context: Context) {
         internal var isChangeOffset = false
 
         /**
+         * 检测到 vivo 等 ROM「App 浅色主题 + 系统深色模式」导致系统 Toast 黑底黑字时，
+         * 自动改走悬浮窗自绘兜底（需已授予 SYSTEM_ALERT_WINDOW 悬浮窗权限，否则仍走系统 Toast）。
+         * 默认开启，接入方可置为 false 关闭该行为。
+         */
+        @JvmField
+        var bypassSystemToastOnOemDark = true
+
+        /**
          * Show the view or text notification for a short period of time.  This time
          * could be user-definable.  This is the default.
          *

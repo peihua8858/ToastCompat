@@ -47,11 +47,13 @@ class WindowHelper internal constructor(context: Context) {
     var canDrawOverlays = false
     fun handleShow() {
         if (mView == null && mNextView == null && mActivity == null) {
-            handleShowSystemToast(application())
+            if (!handleShowSystemToast(application())) {
+                handleShowOverlay(null)
+            }
         } else if (mView !== mNextView || mNextView == null) {
             // remove the old view if necessary
             handleHide()
-            var context = if (canDrawOverlays) mActivity!!.applicationContext else mActivity
+            var context = if (canDrawOverlays && mActivity != null) mActivity!!.applicationContext else mActivity
             if (canDrawOverlays) {
                 mActivity = null
             }
@@ -64,49 +66,54 @@ class WindowHelper internal constructor(context: Context) {
             if (handleShowSystemToast(context)) {
                 return
             }
-            if (mNextView == null) {
-                mNextView = makeView(context)
+            handleShowOverlay(context)
+        }
+    }
+
+    private fun handleShowOverlay(cxt: Context?) {
+        val context = cxt ?: mNextView?.context ?: application() ?: return
+        if (mNextView == null) {
+            mNextView = makeView(context)
+        }
+        mView = mNextView
+        setViewAttr(mView)
+        val packageName = context.packageName
+        mWM = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        // We can resolve the Gravity here by using the Locale for getting
+        // the layout direction
+        val config = context.resources.configuration
+        val gravity = if (ToastCompat.isChangeOffset) {
+            Gravity.getAbsoluteGravity(ToastCompat.mGravity, config.layoutDirection)
+        } else {
+            Gravity.getAbsoluteGravity(mGravity, config.layoutDirection)
+        }
+        mParams.gravity = gravity
+        if (gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.FILL_HORIZONTAL) {
+            mParams.horizontalWeight = 1.0f
+        }
+        if (gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.FILL_VERTICAL) {
+            mParams.verticalWeight = 1.0f
+        }
+        mParams.x = if (ToastCompat.isChangeOffset) ToastCompat.mXOffset else mX
+        mParams.y = if (ToastCompat.isChangeOffset) ToastCompat.mYOffset else mY
+        mParams.verticalMargin = mVerticalMargin
+        mParams.horizontalMargin = mHorizontalMargin
+        mParams.packageName = packageName
+        if (mView!!.parent != null) {
+            mWM!!.removeView(mView)
+        }
+        try {
+            if (mActivity != null && mActivity!!.isFinishing) {
+                mView = null
+                mNextView = null
+                mActivity = null
+                return
             }
-            mView = mNextView
-            setViewAttr(mView)
-            val packageName = context!!.packageName
-            mWM = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-            // We can resolve the Gravity here by using the Locale for getting
-            // the layout direction
-            val config = context.resources.configuration
-            val gravity = if (ToastCompat.isChangeOffset) {
-                Gravity.getAbsoluteGravity(ToastCompat.mGravity, config.layoutDirection)
-            } else {
-                Gravity.getAbsoluteGravity(mGravity, config.layoutDirection)
-            }
-            mParams.gravity = gravity
-            if (gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.FILL_HORIZONTAL) {
-                mParams.horizontalWeight = 1.0f
-            }
-            if (gravity and Gravity.VERTICAL_GRAVITY_MASK == Gravity.FILL_VERTICAL) {
-                mParams.verticalWeight = 1.0f
-            }
-            mParams.x = if (ToastCompat.isChangeOffset) ToastCompat.mXOffset else mX
-            mParams.y = if (ToastCompat.isChangeOffset) ToastCompat.mYOffset else mY
-            mParams.verticalMargin = mVerticalMargin
-            mParams.horizontalMargin = mHorizontalMargin
-            mParams.packageName = packageName
-            if (mView!!.parent != null) {
-                mWM!!.removeView(mView)
-            }
-            try {
-                if (mActivity != null && mActivity!!.isFinishing) {
-                    mView = null
-                    mNextView = null
-                    mActivity = null
-                    return
-                }
-                mWM!!.addView(mView, mParams)
-                trySendAccessibilityEvent(context)
-            } catch (e: Exception) {
-                /* ignore */
-                e.printStackTrace()
-            }
+            mWM!!.addView(mView, mParams)
+            trySendAccessibilityEvent(context)
+        } catch (e: Exception) {
+            /* ignore */
+            e.printStackTrace()
         }
     }
 
@@ -152,6 +159,12 @@ class WindowHelper internal constructor(context: Context) {
             context = checkContext()
         }
         if (context == null) {
+            return false
+        }
+        // vivo「App 浅色主题 + 系统深色模式」时系统 Toast 会黑底黑字，改走悬浮窗自绘
+        if (canDrawOverlays && ToastCompat.bypassSystemToastOnOemDark &&
+            OemRom.shouldBypassSystemToast(context)
+        ) {
             return false
         }
         if (!this.isNotificationsEnabled(context)) {
